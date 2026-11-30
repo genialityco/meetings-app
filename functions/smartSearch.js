@@ -40,7 +40,7 @@ import {
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 // Alias al Flash-Lite vigente: las explicaciones son cortas y no justifican un modelo mayor.
-const EXPLANATION_MODEL = "gemini-flash-lite-latest";
+export const EXPLANATION_MODEL = "gemini-flash-lite-latest";
 
 const COLLECTIONS = { companies: "searchIndexCompanies", attendees: "searchIndexAttendees" };
 
@@ -65,7 +65,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 
-async function geminiPost(path, body, { attempts, maxDelayMs }) {
+// Exportada para registrationNotices.js (la función que la use debe declarar el secret GEMINI_API_KEY)
+export async function geminiPost(path, body, { attempts, maxDelayMs }) {
   for (let attempt = 1; ; attempt += 1) {
     let status = 0;
     let message = "";

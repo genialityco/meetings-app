@@ -14,6 +14,7 @@ import SlotModal from "./SlotModal";
 import ConfirmModal from "./ConfirmModal";
 import MeetingConfirmationGuard from "./MeetingConfirmationGuard";
 import CompanySurveyGuard from "./CompanySurveyGuard";
+import EarlyRegistrantNotice from "./EarlyRegistrantNotice";
 import { useCallback, useContext, useMemo, useState, useEffect } from "react";
 import { UserContext } from "../../context/UserContext";
 import DashboardHeader from "../../components/DashboardHeader";
@@ -335,6 +336,16 @@ export default function Dashboard() {
           uid={currentUser.uid}
           userData={currentUser.data}
           policies={dashboard.eventConfig?.policies}
+        />
+      )}
+
+      {currentUser?.uid && !dashboard.policies?.qrOnlyModeEnabled && (
+        <EarlyRegistrantNotice
+          uid={currentUser.uid}
+          eventName={dashboard.eventName}
+          policies={dashboard.policies}
+          primaryColor={dashboard.eventConfig?.primaryColor}
+          blocked={welcomeModalOpened}
         />
       )}
 

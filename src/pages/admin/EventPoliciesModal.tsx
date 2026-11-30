@@ -44,6 +44,7 @@ import type { EventPolicies, Company } from "../dashboard/types";
 import { normalizeTipoAsistente, DEFAULT_ROLE_URL_PARAM_NAME } from "../../utils/attendeeRole";
 import PendingRemindersSettings, { type PendingRemindersConfig } from "./PendingRemindersSettings";
 import SmartSearchSettings from "./SmartSearchSettings";
+import RegistrationNoticesSettings, { type RegistrationNoticesConfig } from "./RegistrationNoticesSettings";
 import { getCompanySurveyConfig, type CompanySurveyConfig } from "../../utils/companySurvey";
 
 const readPendingReminders = (p: Partial<EventPolicies> = {}): PendingRemindersConfig => ({
@@ -55,6 +56,18 @@ const readPendingReminders = (p: Partial<EventPolicies> = {}): PendingRemindersC
   pendingRemindersWhatsapp: p.pendingRemindersWhatsapp ?? true,
   pendingRemindersTemplate: p.pendingRemindersTemplate ?? null,
   pendingRemindersEmail: p.pendingRemindersEmail ?? true,
+});
+
+const readRegistrationNotices = (p: Partial<EventPolicies> = {}): RegistrationNoticesConfig => ({
+  earlyRegistrantsEnabled: p.earlyRegistrantsEnabled ?? false,
+  earlyRegistrantsCount: p.earlyRegistrantsCount ?? DEFAULT_POLICIES.earlyRegistrantsCount!,
+  earlyRegistrantsTitle: p.earlyRegistrantsTitle ?? "",
+  earlyRegistrantsMessage: p.earlyRegistrantsMessage ?? "",
+  compatibilityNoticesEnabled: p.compatibilityNoticesEnabled ?? false,
+  compatibilityThreshold: p.compatibilityThreshold ?? DEFAULT_POLICIES.compatibilityThreshold!,
+  compatibilityMaxPerRegistration: p.compatibilityMaxPerRegistration ?? DEFAULT_POLICIES.compatibilityMaxPerRegistration!,
+  compatibilityMaxPerUser: p.compatibilityMaxPerUser ?? DEFAULT_POLICIES.compatibilityMaxPerUser!,
+  compatibilityTemplate: p.compatibilityTemplate ?? null,
 });
 
 /** Etiquetas legibles de cada vista del dashboard (para configurar su orden) */
@@ -191,6 +204,9 @@ export default function EventPoliciesModal({
   const [companySurveyEnabled, setCompanySurveyEnabled] = useState(false);
   const [companySurvey, setCompanySurvey] = useState<CompanySurveyConfig>(() => getCompanySurveyConfig({}));
   const [pendingReminders, setPendingReminders] = useState<PendingRemindersConfig>(readPendingReminders());
+  const [registrationNotices, setRegistrationNotices] = useState<RegistrationNoticesConfig>(readRegistrationNotices());
+  const [noCompanyOptionEnabled, setNoCompanyOptionEnabled] = useState(false);
+  const [companiesOrder, setCompaniesOrder] = useState<"alpha" | "registration">("alpha");
   // Evento cuyas políticas ya se volcaron al estado (para detectar cambios sin guardar)
   const [loadedEvent, setLoadedEvent] = useState<any>(null);
 
@@ -271,6 +287,9 @@ export default function EventPoliciesModal({
     setCompanySurveyEnabled(p.companySurveyEnabled ?? false);
     setCompanySurvey(getCompanySurveyConfig(p));
     setPendingReminders(readPendingReminders(p));
+    setRegistrationNotices(readRegistrationNotices(p));
+    setNoCompanyOptionEnabled(p.noCompanyOptionEnabled ?? false);
+    setCompaniesOrder(p.companiesOrder === "registration" ? "registration" : "alpha");
     setLoadedEvent(event);
   }, [event]);
 
@@ -420,6 +439,9 @@ export default function EventPoliciesModal({
         }
       : null,
     ...pendingReminders,
+    ...registrationNotices,
+    noCompanyOptionEnabled,
+    companiesOrder,
   };
   const payloadJson = JSON.stringify(policiesPayload);
   const assignmentsJson = JSON.stringify(tableAssignments);
@@ -673,6 +695,15 @@ export default function EventPoliciesModal({
                 </SettingsCard>
               )}
 
+              <SettingsCard title="Empresa en el registro">
+                <Switch
+                  label="Opción “No tengo empresa”"
+                  description="Muestra la casilla en el paso de empresa. Al marcarla, la empresa se arma con los datos de la persona (razón social = nombre, NIT = número de documento) y no se piden NIT, razón social, logo ni descripción. En Empresas su tarjeta se ve como la de cualquier empresa, con su nombre y su foto."
+                  checked={noCompanyOptionEnabled}
+                  onChange={(e) => setNoCompanyOptionEnabled(e.currentTarget.checked)}
+                />
+              </SettingsCard>
+
               <SettingsCard title="Identificación">
                 <Switch
                   label="Identificador de asistente"
@@ -914,6 +945,8 @@ export default function EventPoliciesModal({
                 { label: whatsappNotificationsEnabled ? `WhatsApp ${whatsappApiVersion.toUpperCase()}` : "WhatsApp off", color: whatsappNotificationsEnabled ? "green" : "gray" },
                 ...(pendingReminders.pendingRemindersEnabled ? [{ label: "Recordatorios", color: "green" }] : []),
                 ...(calendarInvitesEnabled || calendarFeedEnabled ? [{ label: "Calendario", color: "green" }] : []),
+                ...(registrationNotices.earlyRegistrantsEnabled ? [{ label: "Primeros registrados", color: "green" }] : []),
+                ...(registrationNotices.compatibilityNoticesEnabled ? [{ label: "Compatibles", color: "green" }] : []),
               ]}
             />
           </Accordion.Control>
@@ -1015,6 +1048,14 @@ export default function EventPoliciesModal({
                 hasUnsavedChanges={isDirty}
                 onSaveRequest={handleSave}
               />
+
+              <RegistrationNoticesSettings
+                event={event}
+                value={registrationNotices}
+                onChange={(patch) => setRegistrationNotices((prev) => ({ ...prev, ...patch }))}
+                hasUnsavedChanges={isDirty}
+                onSaveRequest={handleSave}
+              />
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
@@ -1043,6 +1084,17 @@ export default function EventPoliciesModal({
                   ]}
                   value={discoveryMode}
                   onChange={(v) => setDiscoveryMode((v as EventPolicies["discoveryMode"]) ?? "all")}
+                  allowDeselect={false}
+                />
+                <Select
+                  label="Orden de la vista Empresas"
+                  description="Orden de la lista sin búsqueda (al buscar se ordena por relevancia). La empresa propia siempre va primero."
+                  data={[
+                    { value: "alpha", label: "Alfabético por nombre" },
+                    { value: "registration", label: "Por orden de registro (las primeras en registrarse arriba)" },
+                  ]}
+                  value={companiesOrder}
+                  onChange={(v) => setCompaniesOrder(v === "registration" ? "registration" : "alpha")}
                   allowDeselect={false}
                 />
                 <Switch

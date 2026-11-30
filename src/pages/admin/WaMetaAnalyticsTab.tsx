@@ -360,6 +360,7 @@ function TemplateAnalytics({ eventId, event, range }: { eventId: string; event: 
     if (FIXED_TEMPLATE_TYPES[name]) return FIXED_TEMPLATE_TYPES[name];
     if (policies.advisorNoticeTemplate?.name === name) return "advisor_notice";
     if (policies.pendingRemindersTemplate?.name === name) return "pending_reminder";
+    if (policies.compatibilityTemplate?.name === name) return "compatibility_match";
     return null;
   };
 

@@ -19,6 +19,7 @@ export type WaMessageType =
   | "advisor_notice"
   | "pending_reminder"
   | "meeting_reminder"
+  | "compatibility_match"
   | "campaign";
 
 /**
@@ -38,6 +39,7 @@ export const WA_MESSAGE_TYPE_LABELS: Record<WaMessageType, string> = {
   advisor_notice: "Aviso a compañero de empresa",
   pending_reminder: "Recordatorio de pendientes",
   meeting_reminder: "Recordatorio de reunión próxima",
+  compatibility_match: "Contacto compatible",
   campaign: "Campaña",
 };
 

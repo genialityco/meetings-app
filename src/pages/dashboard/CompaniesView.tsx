@@ -392,9 +392,33 @@ export default function CompaniesView({
       // We look up by NIT using the first assistant's companyId
       const nitForLookup = asistentes[0]?.companyId || keyStr;
       const companyDoc = companiesByNit.get(nitForLookup);
-      
+
+      // Persona sin empresa ("No tengo empresa", o asistente sin companyId): su tarjeta
+      // se muestra como la de cualquier empresa, con su nombre y su foto.
+      const withoutCompanyKey = keyStr.startsWith("sin-empresa-");
+      const personal =
+        withoutCompanyKey ||
+        companyDoc?.sinEmpresa === true ||
+        asistentes.every((a: any) => a.sinEmpresa === true);
+
       const empresa =
-        policies.groupByRazonSocial ? keyStr : (companyDoc?.razonSocial || asistentes[0]?.empresa?.trim() || "Sin empresa");
+        policies.groupByRazonSocial && !withoutCompanyKey
+          ? keyStr
+          : (companyDoc?.razonSocial ||
+            asistentes[0]?.empresa?.trim() ||
+            (personal ? asistentes[0]?.nombre?.trim() : "") ||
+            "Sin empresa");
+
+      // Orden de registro: creación del doc de empresa o, sin doc, el primer representante
+      const toMs = (v: any): number => {
+        if (!v) return Infinity;
+        const ms = v.toMillis ? v.toMillis() : v.seconds ? v.seconds * 1000 : new Date(v).getTime();
+        return Number.isNaN(ms) ? Infinity : ms;
+      };
+      const registeredAt = Math.min(
+        toMs((companyDoc as any)?.createdAt),
+        ...asistentes.map((a: any) => toMs(a.createdAt)),
+      );
 
       // País: `pais` explícito del doc, si no el campo "País" del formulario en el doc
       // de empresa y, si tampoco está, el más común entre sus representantes.
@@ -415,7 +439,9 @@ export default function CompaniesView({
         nit: keyStr, // Used as ID
         nitLookup: nitForLookup, // NIT real del doc de empresa (puede diferir de keyStr con groupByRazonSocial)
         empresa,
-        logoUrl: companyDoc?.logoUrl || null,
+        logoUrl: companyDoc?.logoUrl || (personal ? asistentes[0]?.photoURL : null) || null,
+        personal,
+        registeredAt,
         fixedTable: companyDoc?.fixedTable || null,
         pais,
         asistentes,
@@ -641,9 +667,15 @@ export default function CompaniesView({
     };
 
     if (!t) {
-      let results = [...companiesDataFiltered];
-      results.sort(byName);
-      return results;
+      // companiesOrder "registration": las primeras en registrarse primero (empate: nombre)
+      const byRegistration = (a: any, b: any) => {
+        if (a.mine !== b.mine) return a.mine ? -1 : 1;
+        if (a.registeredAt !== b.registeredAt) return a.registeredAt < b.registeredAt ? -1 : 1;
+        return byName(a, b);
+      };
+      return [...companiesDataFiltered].sort(
+        policies.companiesOrder === "registration" ? byRegistration : byName,
+      );
     }
 
     // Un representante coincide por nombre, cargo o cualquiera de los campos que la
@@ -731,7 +763,7 @@ export default function CompaniesView({
     }
 
     return [...exactMatches, ...semanticMatches];
-  }, [companiesDataFiltered, searchTerm, vectorResults, cardFields, smartEnabled, smart]);
+  }, [companiesDataFiltered, searchTerm, vectorResults, cardFields, smartEnabled, smart, policies.companiesOrder]);
 
   // Resumen general (arriba de la lista): solo cuando lo que se ve corresponde a la búsqueda ya
   // resuelta. Id de índice = companyId (nitNorm); con groupByRazonSocial, el NIT con mejor puntaje.
@@ -1010,9 +1042,11 @@ export default function CompaniesView({
       ) : (
       <Grid gutter="sm">
         {filtered.length > 0 ? (
-          filtered.map(({ nit, nitLookup, empresa, logoUrl, fixedTable, pais, asistentes, hasAdvisor, mine, _similarity, _isSemantic, _matchedAssistantId, _semanticId }) => {
+          filtered.map(({ nit, nitLookup, empresa, logoUrl, fixedTable, pais, asistentes, hasAdvisor, mine, personal, _similarity, _isSemantic, _matchedAssistantId, _semanticId }) => {
             const companyKey = nit; // clave estable
             const selectedId = selectedAssistantPerCompany[companyKey];
+            // Asistente sin companyId (clave "sin-empresa-<uid>"): no tiene página de empresa
+            const canOpenLanding = nit !== "sin-nit" && !nit.startsWith("sin-empresa-");
 
             const visited =
               policies.standVisitsEnabled === true &&
@@ -1075,7 +1109,7 @@ export default function CompaniesView({
                         </ThemeIcon>
                         <Box style={{ minWidth: 0 }}>
                           <Text fw={700} size="sm" c="green.9">
-                            Así ven tu empresa los demás asistentes
+                            {personal ? "Así te ven los demás asistentes" : "Así ven tu empresa los demás asistentes"}
                           </Text>
                           <Text size="xs" c="green.9" style={{ opacity: 0.85 }}>
                             Revisa que tu información esté completa y actualizada.{" "}
@@ -1150,7 +1184,7 @@ export default function CompaniesView({
                   <Group justify="center">
                       <Box
                         onClick={
-                          nit !== "sin-nit" && eventId
+                          canOpenLanding && eventId
                             ? () => navigate(`/dashboard/${eventId}/company/${nit}`)
                             : undefined
                         }
@@ -1163,7 +1197,7 @@ export default function CompaniesView({
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          cursor: nit !== "sin-nit" ? "pointer" : undefined,
+                          cursor: canOpenLanding ? "pointer" : undefined,
                           backgroundColor: logoUrl
                             ? undefined
                             : `var(--mantine-color-${theme.primaryColor}-6)`,
@@ -1195,13 +1229,13 @@ export default function CompaniesView({
                           className="company-title"
                           style={{
                             letterSpacing: rem(0.2),
-                            cursor: nit !== "sin-nit" ? "pointer" : undefined,
-                            textDecoration: nit !== "sin-nit" ? "underline" : undefined,
+                            cursor: canOpenLanding ? "pointer" : undefined,
+                            textDecoration: canOpenLanding ? "underline" : undefined,
                             textDecorationColor: "var(--mantine-color-dimmed)",
                             transition: "color 120ms ease",
                           }}
                           onClick={
-                            nit !== "sin-nit" && eventId
+                            canOpenLanding && eventId
                               ? () => navigate(`/dashboard/${eventId}/company/${nit}`)
                               : undefined
                           }
@@ -1244,7 +1278,7 @@ export default function CompaniesView({
                           radius="xl"
                           leftSection={<IconBuilding size={12} />}
                         >
-                          Mi empresa
+                          {personal ? "Mi perfil" : "Mi empresa"}
                         </Badge>
                       )}
 
@@ -1253,10 +1287,10 @@ export default function CompaniesView({
                         color={theme.primaryColor}
                         radius="xl"
                         style={{
-                          cursor: nit !== "sin-nit" && eventId ? "pointer" : undefined,
+                          cursor: canOpenLanding && eventId ? "pointer" : undefined,
                         }}
                         onClick={
-                          nit !== "sin-nit" && eventId
+                          canOpenLanding && eventId
                             ? () => navigate(`/dashboard/${eventId}/company/${nit}`)
                             : undefined
                         }
@@ -1352,7 +1386,7 @@ export default function CompaniesView({
                   {(
                     <Stack gap="xs">
                       <Text size="xs" c="dimmed" fw={600}>
-                        Representantes
+                        {personal ? "Contacto" : "Representantes"}
                       </Text>
 
                       <ScrollArea  type="auto" >
@@ -1482,9 +1516,9 @@ export default function CompaniesView({
                         leftSection={<IconEdit size={18} />}
                         onClick={openEditProfile}
                       >
-                        Editar mi empresa y mis datos
+                        {personal ? "Editar mis datos" : "Editar mi empresa y mis datos"}
                       </Button>
-                      {nit !== "sin-nit" && eventId && (
+                      {canOpenLanding && eventId && (
                         <Button
                           fullWidth
                           mt="xs"
@@ -1494,14 +1528,14 @@ export default function CompaniesView({
                           leftSection={<IconInfoCircle size={16} />}
                           onClick={() => navigate(`/dashboard/${eventId}/company/${nit}`)}
                         >
-                          Ver la página de mi empresa
+                          {personal ? "Ver mi página" : "Ver la página de mi empresa"}
                         </Button>
                       )}
                     </>
                   ) : (
                   <>
                   {/* Ver más info de la empresa */}
-                  {nit !== "sin-nit" && eventId && (
+                  {canOpenLanding && eventId && (
                     <Button
                       fullWidth
                       mt="md"
@@ -1511,7 +1545,7 @@ export default function CompaniesView({
                       leftSection={<IconInfoCircle size={16} />}
                       onClick={() => navigate(`/dashboard/${eventId}/company/${nit}`)}
                     >
-                      Ver más info de la empresa
+                      {personal ? "Ver más información" : "Ver más info de la empresa"}
                     </Button>
                   )}
 
@@ -1535,7 +1569,9 @@ export default function CompaniesView({
                             Solicitud enviada
                           </Text>
                           <Text size="xs" c="orange.9" style={{ opacity: 0.85 }}>
-                            Pendiente por aceptar. Te avisaremos cuando la empresa responda.
+                            {personal
+                              ? "Pendiente por aceptar. Te avisaremos cuando responda."
+                              : "Pendiente por aceptar. Te avisaremos cuando la empresa responda."}
                           </Text>
                         </Box>
                       </Group>
@@ -1544,7 +1580,7 @@ export default function CompaniesView({
                   <>
                   {/* CTA grande abajo: oculto si solo hay un representante, ya que
                       en ese caso "Solicitar reunión a la empresa" cubre el mismo caso. */}
-                  {asistentes.length > 1 && (
+                  {(asistentes.length > 1 || personal) && (
                     <Button
                       fullWidth
                       mt="md"
@@ -1570,7 +1606,8 @@ export default function CompaniesView({
                   {/* CTA de solicitud dirigida a la empresa (cualquier asesor la puede reclamar).
                       Oculto si la empresa no tiene ningún vendedor registrado: sin eso, no hay
                       a quién enviarle la solicitud. */}
-                  {nit !== "sin-nit" && sendMeetingRequestToCompany && hasAdvisor && (
+                  {/* Persona sin empresa: la solicitud va directo a ella (botón de arriba) */}
+                  {canOpenLanding && !personal && sendMeetingRequestToCompany && hasAdvisor && (
                     <Button
                       fullWidth
                       mt="xs"

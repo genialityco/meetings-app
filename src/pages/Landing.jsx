@@ -79,6 +79,15 @@ import { usePhoneAvailability } from "../hooks/usePhoneAvailability";
 
 const PHONE_TAKEN_MSG =
   "Este número ya está registrado en el evento. Ingresa con esa cuenta.";
+
+// Campos del paso de empresa que no se piden con "No tengo empresa"
+const NO_COMPANY_HIDDEN_FIELDS = new Set([
+  "company_nit",
+  "company_razonSocial",
+  "company_logo",
+  "descripcion",
+]);
+const NO_COMPANY_CHECKBOX = "__sinEmpresa";
 import SupportButton from "../components/SupportButton";
 import SplashScreen from "../components/SplashScreen";
 import PhoneMatchPickerModal from "../components/PhoneMatchPickerModal";
@@ -395,8 +404,15 @@ const Landing = () => {
     return ["company_nit", "company_razonSocial", "descripcion"];
   }, [registrationForm?.steps]);
 
+  // Política "No tengo empresa": con la casilla marcada la empresa se arma con los
+  // datos de la persona y no se piden NIT, razón social, logo ni descripción.
+  const noCompanyOptionEnabled =
+    event?.config?.policies?.noCompanyOptionEnabled === true;
+  const sinEmpresa = noCompanyOptionEnabled && formValues.sinEmpresa === true;
+
   const isFieldVisible = useCallback(
     (field) => {
+      if (sinEmpresa && NO_COMPANY_HIDDEN_FIELDS.has(field?.name)) return false;
       if (!field?.showWhen) return true;
       const parentValue = getValueForField(field.showWhen.field);
       const allowed = field.showWhen.value || [];
@@ -405,7 +421,7 @@ const Landing = () => {
       }
       return allowed.includes(parentValue);
     },
-    [getValueForField],
+    [getValueForField, sinEmpresa],
   );
 
   // Resume en un solo mensaje qué campos impidieron el registro
@@ -998,6 +1014,9 @@ const Landing = () => {
       if (!currentUser?.data?.createdAt) {
         dataToUpdate.createdAt = new Date().toISOString();
         dataToUpdate.welcomePopupSeen = false; // Solo para usuarios nuevos
+        // Registro por el formulario público: dispara los avisos de registro
+        // (primeros registrados, compatibilidad) en functions/registrationNotices.js
+        dataToUpdate.registeredVia = "landing";
       }
 
       if (formValues._photoFile) {
@@ -1037,15 +1056,28 @@ const Landing = () => {
         }
       }
 
-      const nitNorm = normalizeNit(formValues.company_nit || "");
-      let razon = String(
-        formValues.company_razonSocial || formValues.empresa || "",
-      ).trim();
+      // "No tengo empresa": razón social = nombre, NIT = número de documento (o el
+      // uid si el formulario no pide documento). Sin descripción ni logo.
+      let nitNorm = sinEmpresa
+        ? normalizeNit(formValues.cedula || "") || normalizeNit(uid)
+        : normalizeNit(formValues.company_nit || "");
+      let razon = sinEmpresa
+        ? String(formValues.nombre || "").trim()
+        : String(
+            formValues.company_razonSocial || formValues.empresa || "",
+          ).trim();
+      if (noCompanyOptionEnabled) dataToUpdate.sinEmpresa = sinEmpresa;
 
       if (eventId && nitNorm) {
         try {
-          const companyRef = doc(db, "events", eventId, "companies", nitNorm);
-          const snap = await getDoc(companyRef);
+          let companyRef = doc(db, "events", eventId, "companies", nitNorm);
+          let snap = await getDoc(companyRef);
+          // El documento coincide con el NIT de una empresa real: no mezclarlos
+          if (sinEmpresa && snap.exists() && snap.data()?.sinEmpresa !== true) {
+            nitNorm = `P${nitNorm}`;
+            companyRef = doc(db, "events", eventId, "companies", nitNorm);
+            snap = await getDoc(companyRef);
+          }
 
           // If no name provided locally, use existing Firestore razonSocial
           if (!razon && snap.exists()) {
@@ -1055,20 +1087,27 @@ const Landing = () => {
           const companyFieldData = {};
           companyStepFields.forEach((fieldName) => {
             if (fieldName === "company_nit") return;
+            if (sinEmpresa && NO_COMPANY_HIDDEN_FIELDS.has(fieldName)) return;
             const val = formValues[fieldName];
             if (val !== undefined && val !== null) {
               companyFieldData[fieldName] = val;
             }
           });
           if (razon) companyFieldData.razonSocial = razon;
-          if (formValues.descripcion)
+          if (sinEmpresa) {
+            companyFieldData.company_razonSocial = razon;
+            companyFieldData.sinEmpresa = true;
+            companyFieldData.ownerUserId = uid;
+            // La "empresa" muestra la foto de la persona si la subió
+            if (dataToUpdate.photoURL) companyFieldData.logoUrl = dataToUpdate.photoURL;
+          } else if (formValues.descripcion)
             companyFieldData.descripcion = formValues.descripcion;
 
           if (!snap.exists()) {
             await setDoc(companyRef, {
               nitNorm,
-              ...companyFieldData,
               logoUrl: null,
+              ...companyFieldData,
               fixedTable: null,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -1081,7 +1120,7 @@ const Landing = () => {
             );
           }
 
-          if (companyLogoFile && eventId && nitNorm) {
+          if (companyLogoFile && eventId && nitNorm && !sinEmpresa) {
             try {
               const logoUrl = await uploadCompanyLogo(
                 eventId,
@@ -1203,11 +1242,54 @@ const Landing = () => {
     forcedRole,
     primaryPhoneField,
     verifyPhoneNow,
+    sinEmpresa,
+    noCompanyOptionEnabled,
   ]);
 
   const renderFieldsForNames = useCallback(
     (names = []) => {
-      return names.map((name) => {
+      // La casilla "No tengo empresa" va justo antes del NIT
+      const expanded = noCompanyOptionEnabled
+        ? names.flatMap((n) =>
+            n === "company_nit" ? [NO_COMPANY_CHECKBOX, n] : [n],
+          )
+        : names;
+      return expanded.map((name) => {
+        if (name === NO_COMPANY_CHECKBOX) {
+          return (
+            <Checkbox
+              key={NO_COMPANY_CHECKBOX}
+              label="No tengo empresa"
+              description={
+                sinEmpresa
+                  ? "Te mostraremos con tu nombre y tus datos personales."
+                  : "Márcala si participas a título personal."
+              }
+              checked={sinEmpresa}
+              onChange={(e) => {
+                const checked = e.currentTarget.checked;
+                setFormValues((prev) => ({
+                  ...prev,
+                  sinEmpresa: checked,
+                  ...(checked
+                    ? { company_nit: "", company_razonSocial: "", companyId: null }
+                    : {}),
+                }));
+                if (checked) {
+                  setCompanyLogoFile(null);
+                  setCompanyLogoPreview(null);
+                  setFormErrors((prev) => {
+                    const next = { ...prev };
+                    NO_COMPANY_HIDDEN_FIELDS.forEach((f) => delete next[f]);
+                    return next;
+                  });
+                }
+              }}
+              styles={{ label: { fontWeight: 600 } }}
+            />
+          );
+        }
+
         if (
           (event?.eventType === "Networking" || forcedRole) &&
           name === "tipoAsistente"
@@ -1786,6 +1868,8 @@ const Landing = () => {
       phoneIsoByField,
       event?.eventType,
       forcedRole,
+      noCompanyOptionEnabled,
+      sinEmpresa,
     ],
   );
 

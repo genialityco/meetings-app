@@ -226,6 +226,35 @@ export interface EventPolicies {
   pendingRemindersTemplate?: { name: string; language: string } | null;
   /** Enviar correo con el detalle de las solicitudes y enlaces para aceptar/rechazar */
   pendingRemindersEmail?: boolean;
+  /** Casilla "No tengo empresa" en el paso de empresa del registro (Landing.jsx): la
+   * empresa se arma con los datos de la persona (razón social = nombre, NIT = número de
+   * documento), sin descripción ni logo. El doc de empresa y el asistente quedan con
+   * `sinEmpresa: true`; en Empresas su tarjeta se ve como la de cualquier empresa. */
+  noCompanyOptionEnabled?: boolean;
+  /** Orden de la vista Empresas sin búsqueda: "alpha" (nombre) o "registration" (las
+   * primeras en registrarse primero). Mi empresa siempre va arriba. */
+  companiesOrder?: "alpha" | "registration";
+  /** Mensaje en el dashboard (pop-up, una vez) a los primeros N asistentes que se registran
+   * por el formulario público. functions/registrationNotices.js marca
+   * users/{uid}.earlyRegistrantPosition; EarlyRegistrantNotice.tsx lo muestra. */
+  earlyRegistrantsEnabled?: boolean;
+  earlyRegistrantsCount?: number;
+  /** Título y texto del mensaje; variables {nombre}, {evento}, {posicion}. Vacío = textos
+   * por defecto (EARLY_REGISTRANT_DEFAULTS en EarlyRegistrantNotice.tsx). */
+  earlyRegistrantsTitle?: string;
+  earlyRegistrantsMessage?: string;
+  /** Al registrarse alguien, si su compatibilidad con otro asistente supera el umbral, se
+   * avisa a los dos por WhatsApp con un resumen del porqué (functions/registrationNotices.js). */
+  compatibilityNoticesEnabled?: boolean;
+  /** Umbral 0-100 (similitud de perfiles × 100) */
+  compatibilityThreshold?: number;
+  /** Máximo de parejas avisadas por cada registro (las más compatibles) */
+  compatibilityMaxPerRegistration?: number;
+  /** Máximo de avisos que puede recibir una misma persona en todo el evento */
+  compatibilityMaxPerUser?: number;
+  /** Cuerpo: {{1}} nombre, {{2}} evento, {{3}} contraparte, {{4}} empresa de la
+   * contraparte, {{5}} resumen del porqué, {{6}} link de acceso */
+  compatibilityTemplate?: { name: string; language: string } | null;
 }
 
 /** Campo de un formulario de encuesta (reutiliza el modelo de ConfigureSurveyModal) */
@@ -262,6 +291,9 @@ export interface Company {
    *  eventos binacionales vía inferencia del código de teléfono de sus
    *  representantes; no es un campo de registro estándar. */
   pais?: string;
+  /** Persona registrada con "No tengo empresa" (policy noCompanyOptionEnabled): la
+   *  "empresa" es la propia persona (razón social = nombre, NIT = documento). */
+  sinEmpresa?: boolean;
   createdAt?: any;
   updatedAt?: any;
 }
@@ -354,4 +386,15 @@ export const DEFAULT_POLICIES: EventPolicies = {
   pendingRemindersWhatsapp: true,
   pendingRemindersTemplate: null,
   pendingRemindersEmail: true,
+  noCompanyOptionEnabled: false,
+  companiesOrder: "alpha",
+  earlyRegistrantsEnabled: false,
+  earlyRegistrantsCount: 10,
+  earlyRegistrantsTitle: "",
+  earlyRegistrantsMessage: "",
+  compatibilityNoticesEnabled: false,
+  compatibilityThreshold: 75,
+  compatibilityMaxPerRegistration: 3,
+  compatibilityMaxPerUser: 5,
+  compatibilityTemplate: null,
 };

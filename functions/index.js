@@ -4375,3 +4375,7 @@ export {
   smartSearchOnProductWrite,
   smartSearchOnUserWrite,
 } from "./smartSearch.js";
+
+// Avisos por WhatsApp al registrarse por el formulario público: primeros N registrados
+// y parejas compatibles (policies earlyRegistrants* / compatibility*): ver registrationNotices.js
+export { registrationNoticesOnUserWrite, previewRegistrationNotices } from "./registrationNotices.js";
