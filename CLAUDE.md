@@ -210,7 +210,7 @@ All `/admin/...` routes (except `/admin/login` and `/admin/register`) are wrappe
 | `/admin/organization/:orgId` | AdminPanel | Events within an organization (protected) |
 | `/admin/events` | AdminPanel | All events, legacy/unfiltered view (protected) |
 | `/admin/event/:eventId` | EventAdmin | Event management (protected) |
-| `/admin/event/:eventId/agenda` | AgendaAdminPanel | Schedule management (protected) |
+| `/admin/event/:eventId/agenda` | AgendaAdminPanel | Schedule management (protected). "Jornada y mesas" tab = `AgendaStructureEditor.tsx`: visual grid to extend/shorten each day and add/remove tables (keeps `numTables`/`tableNames`/`dailyConfig` in sync); meetings in removed slots are auto-moved (transaction per meeting, locks replaced, `rescheduledFrom` set) to the nearest free slot the same day — same table first, else another (same table only with `tableMode: "fixed"`) |
 | `/admin/event/:eventId/match` | EventMatchPage | Event matching (protected) |
 | `/admin/event/:eventId/import-meetings` | ImportMeetingsFromExcelPage | Bulk meeting import (protected) |
 | `/admin/surveys` | MeetingSurveys | Per-meeting survey responses (protected) |

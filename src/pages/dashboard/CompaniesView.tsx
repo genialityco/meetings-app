@@ -66,6 +66,8 @@ import { useSmartSearch } from "../../hooks/useSmartSearch";
 import SmartSearchExplanation from "../../components/SmartSearchExplanation";
 import SmartSearchSummary, { SUMMARY_MAX_RESULTS } from "../../components/SmartSearchSummary";
 import { containsAllWords, EXACT_BONUS, highlightWords, normalizeSearchText, searchWords } from "../../utils/smartSearch";
+import { useProgressiveList } from "../../hooks/useProgressiveList";
+import ProgressiveListFooter from "../../components/ProgressiveListFooter";
 
 const VECTOR_SEARCH_URL = "https://vectorsearch-6eaymlz5eq-uc.a.run.app";
 
@@ -767,6 +769,14 @@ export default function CompaniesView({
     return [...exactMatches, ...semanticMatches];
   }, [companiesDataFiltered, searchTerm, vectorResults, cardFields, smartEnabled, smart, policies.companiesOrder]);
 
+  // Solo se dibujan las primeras tarjetas; más al hacer scroll (ver useProgressiveList)
+  const progressive = useProgressiveList(filtered, {
+    pageSize: 18,
+    resetKey: `${searchTerm}|${countryFilter}|${roleFilter}`,
+    getId: (c) => c.nit,
+    revealId: highlightedId,
+  });
+
   // Resumen general (arriba de la lista): solo cuando lo que se ve corresponde a la búsqueda ya
   // resuelta. Id de índice = companyId (nitNorm); con groupByRazonSocial, el NIT con mejor puntaje.
   const summaryIds = useMemo(
@@ -1042,9 +1052,10 @@ export default function CompaniesView({
       {loading ? (
         <CardGridSkeleton label="Cargando empresas…" />
       ) : (
+      <>
       <Grid gutter="sm">
         {filtered.length > 0 ? (
-          filtered.map(({ nit, nitLookup, empresa, logoUrl, fixedTable, pais, asistentes, hasAdvisor, mine, personal, _similarity, _isSemantic, _matchedAssistantId, _semanticId }) => {
+          progressive.visible.map(({ nit, nitLookup, empresa, logoUrl, fixedTable, pais, asistentes, hasAdvisor, mine, personal, _similarity, _isSemantic, _matchedAssistantId, _semanticId }) => {
             const companyKey = nit; // clave estable
             const selectedId = selectedAssistantPerCompany[companyKey];
             // Asistente sin companyId (clave "sin-empresa-<uid>"): no tiene página de empresa
@@ -1210,6 +1221,7 @@ export default function CompaniesView({
                           // base de Mantine para <Image> trae flex:0, que rompe el
                           // llenado/centrado del logo dentro de un contenedor flex.
                           <Image
+                            loading="lazy"
                             src={logoUrl}
                             alt={empresa}
                             fit="contain"
@@ -1416,6 +1428,7 @@ export default function CompaniesView({
                               >
                                 <Group gap="sm" wrap="nowrap">
                                   <Avatar
+                                    imageProps={{ loading: "lazy" }}
                                     src={a.photoURL}
                                     radius="xl"
                                     size={32}
@@ -1641,6 +1654,15 @@ export default function CompaniesView({
           </Grid.Col>
         )}
       </Grid>
+      <ProgressiveListFooter
+        sentinelRef={progressive.sentinelRef}
+        hasMore={progressive.hasMore}
+        shown={progressive.shown}
+        total={progressive.total}
+        onMore={progressive.showMore}
+        label="empresas"
+      />
+      </>
       )}
 
       {/* Modal de solicitud de reunión */}

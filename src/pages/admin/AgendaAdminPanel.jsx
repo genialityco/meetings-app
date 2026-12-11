@@ -1,5 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
-import { Table, Button, Badge, Container, Loader, Title, Alert, Group, Select, Stack, Text } from "@mantine/core";
+import { Table, Button, Badge, Container, Loader, Title, Alert, Group, Select, Stack, Text, Tabs } from "@mantine/core";
+import { Link } from "react-router-dom";
+import AgendaStructureEditor from "./AgendaStructureEditor";
 import { collection, query, where, getDocs, updateDoc, doc, getDoc } from "firebase/firestore";
 import { db } from "../../firebase/firebaseConfig";
 import { useParams } from "react-router-dom";
@@ -155,8 +157,25 @@ export default function AgendaAdminPage() {
   return (
     <Container size="xl">
       <Stack gap="md" mt="md">
-        <Title>Admin Agenda — Control de Slots</Title>
-        
+        <Group justify="space-between">
+          <Title>Admin Agenda</Title>
+          <Button component={Link} to={`/admin/event/${eventId}`} variant="default">
+            Volver al evento
+          </Button>
+        </Group>
+
+        <Tabs defaultValue="estructura" keepMounted={false}>
+          <Tabs.List>
+            <Tabs.Tab value="estructura">Jornada y mesas</Tabs.Tab>
+            <Tabs.Tab value="slots">Control de slots</Tabs.Tab>
+          </Tabs.List>
+
+          <Tabs.Panel value="estructura" pt="md">
+            <AgendaStructureEditor eventId={eventId} onApplied={refreshAgenda} />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="slots" pt="md">
+        <Stack gap="md">
         {globalMessage && (
           <Alert color="teal" withCloseButton onClose={() => setGlobalMessage("")}>
             {globalMessage}
@@ -289,6 +308,9 @@ export default function AgendaAdminPage() {
             </Table.Tbody>
           </Table>
         )}
+        </Stack>
+          </Tabs.Panel>
+        </Tabs>
       </Stack>
     </Container>
   );

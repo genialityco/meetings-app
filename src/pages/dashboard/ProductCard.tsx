@@ -75,7 +75,7 @@ export default function ProductCard({
       onClick={company.onClick}
     >
       {company.logoUrl ? (
-        <Image src={company.logoUrl} alt={company.name} w={22} h={22} radius="sm" fit="contain" />
+        <Image loading="lazy" src={company.logoUrl} alt={company.name} w={22} h={22} radius="sm" fit="contain" />
       ) : (
         <ThemeIcon variant="light" radius="md" size={22}>
           <IconBuildingStore size={14} />
@@ -140,7 +140,7 @@ export default function ProductCard({
         <>
           <Card.Section>
             <Box style={{ position: "relative", aspectRatio: "1 / 1" }}>
-              <Image src={p.imageUrl} alt={p.title} style={{ width: "100%", height: "100%" }} fit="cover" />
+              <Image loading="lazy" src={p.imageUrl} alt={p.title} style={{ width: "100%", height: "100%" }} fit="cover" />
               <Box
                 style={{
                   position: "absolute",

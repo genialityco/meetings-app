@@ -22,6 +22,8 @@ import ProductCard from "./ProductCard";
 import { buildPendingCompanyKeys, normCompanyKey } from "./meetingSlotEngine";
 import { CardGridSkeleton } from "./DashboardSkeletons";
 import { canDiscoverAttendee } from "../../utils/attendeeRole";
+import { useProgressiveList } from "../../hooks/useProgressiveList";
+import ProgressiveListFooter from "../../components/ProgressiveListFooter";
 
 interface ProductsViewProps {
   /** Primera carga de productos/asistentes en curso */
@@ -245,6 +247,14 @@ export default function ProductsView({
 
     return [...exactMatches, ...semanticMatches];
   }, [roleVisibleProducts, searchTerm, categoryFilter, vectorResults, affinityScores]);
+
+  // Solo se dibujan las primeras tarjetas; más al hacer scroll (ver useProgressiveList)
+  const progressive = useProgressiveList(filteredProducts, {
+    pageSize: 24,
+    resetKey: `${searchTerm}|${categoryFilter}`,
+    getId: (p: any) => p.id,
+    revealId: highlightedId,
+  });
 
   const handleOpenModal = async (
     assistantId: string,
@@ -529,7 +539,17 @@ export default function ProductsView({
           </Stack>
         </Paper>
       ) : (
-        <Grid gutter="sm">{filteredProducts.map(renderProductCard)}</Grid>
+        <>
+          <Grid gutter="sm">{progressive.visible.map(renderProductCard)}</Grid>
+          <ProgressiveListFooter
+            sentinelRef={progressive.sentinelRef}
+            hasMore={progressive.hasMore}
+            shown={progressive.shown}
+            total={progressive.total}
+            onMore={progressive.showMore}
+            label="productos"
+          />
+        </>
       )}
 
       {/* Modal de solicitud de reunión */}

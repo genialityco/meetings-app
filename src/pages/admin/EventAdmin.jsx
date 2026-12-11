@@ -1834,6 +1834,16 @@ const EventAdmin = () => {
                   >
                     Ver Agenda
                   </Button>
+
+                  <Button
+                    component={Link}
+                    to={`/admin/event/${event.id}/agenda`}
+                    disabled={actionLoading}
+                    color="grape"
+                    variant="light"
+                  >
+                    Ajustar jornada y mesas
+                  </Button>
                 </Group>
               </div>
             </Stack>

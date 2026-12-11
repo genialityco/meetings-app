@@ -51,6 +51,8 @@ import { useSmartSearch } from "../../hooks/useSmartSearch";
 import SmartSearchExplanation from "../../components/SmartSearchExplanation";
 import SmartSearchSummary, { SUMMARY_MAX_RESULTS } from "../../components/SmartSearchSummary";
 import { containsAllWords, EXACT_BONUS, highlightWords, searchWords } from "../../utils/smartSearch";
+import { useProgressiveList } from "../../hooks/useProgressiveList";
+import ProgressiveListFooter from "../../components/ProgressiveListFooter";
 
 interface MeetingContext {
   contextNote?: string;
@@ -406,6 +408,14 @@ export default function AttendeesView({
     [smartEnabled, policies?.smartSearchExplanationsEnabled, smart.loading, smart.query, searchTerm, displayedAssistants],
   );
 
+  // Solo se dibujan las primeras tarjetas; más al hacer scroll (ver useProgressiveList)
+  const progressive = useProgressiveList(displayedAssistants, {
+    pageSize: 24,
+    resetKey: `${searchTerm}|${interestFilter}|${showOnlyToday}|${filterByRole}`,
+    getId: (a: any) => a.id,
+    revealId: highlightedId,
+  });
+
   const handleOpenModal = async (assistant: Assistant) => {
     // Con "sin aceptación" (requester_picks), se salta el modal de mensaje: se
     // va directo al selector de horario (SlotModal), que ya incluye el
@@ -589,8 +599,9 @@ export default function AttendeesView({
       {loading ? (
         <CardGridSkeleton label="Cargando asistentes…" />
       ) : (
+      <>
       <Grid gutter="sm">
-        {displayedAssistants.map((assistant) => {
+        {progressive.visible.map((assistant) => {
             const isMine = !!myUid && assistant.id === myUid;
             const disabled =
               !solicitarReunionHabilitado ||
@@ -749,6 +760,7 @@ export default function AttendeesView({
                   {/* Header */}
                   <Group wrap="nowrap" align="center" gap="sm">
                     <Avatar
+                      imageProps={{ loading: "lazy" }}
                       src={assistant.photoURL}
                       alt={`Avatar de ${assistant.nombre}`}
                       radius="xl"
@@ -925,6 +937,15 @@ export default function AttendeesView({
           </Grid.Col>
         )}
       </Grid>
+      <ProgressiveListFooter
+        sentinelRef={progressive.sentinelRef}
+        hasMore={progressive.hasMore}
+        shown={progressive.shown}
+        total={progressive.total}
+        onMore={progressive.showMore}
+        label="asistentes"
+      />
+      </>
       )}
 
       {/* Modal de solicitud de reunión */}
