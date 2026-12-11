@@ -5,6 +5,25 @@
  * registrados en events/{eventId}/waMessages — ver src/utils/waTracking.ts.
  */
 import { logWaMessage, readWaSendResult, type WaTrackingContext } from "./waTracking";
+import { buildAccessLink } from "./accessLink";
+import { AGENDA_DATE_PARAM, AGENDA_MEETING_PARAM } from "./agendaLink";
+
+/**
+ * Link de acceso directo (/acceso/:eventId/:userId) de quien recibe el mensaje,
+ * tomado del tracking. Con meetingId abre su Agenda en esa reunión (AutoLoginPage
+ * reenvía los query params al dashboard). null si falta el destinatario.
+ */
+function recipientAccessLink(tracking?: WaTrackingContext, meetingDate?: string): string | null {
+  if (!tracking?.eventId || !tracking?.userId) return null;
+  const params = new URLSearchParams();
+  if (tracking.meetingId) params.set(AGENDA_MEETING_PARAM, tracking.meetingId);
+  if (tracking.meetingId && meetingDate) params.set(AGENDA_DATE_PARAM, meetingDate);
+  const qs = params.toString();
+  return `${buildAccessLink(tracking.eventId, tracking.userId)}${qs ? `?${qs}` : ""}`;
+}
+
+/** Sufijo de un link para un botón URL dinámico de Meta (https://<app>/{{1}}) */
+const urlSuffix = (link: string) => link.replace(/^https?:\/\/[^/]+\/?/, "");
 
 interface WhatsAppV1Payload {
   clientId: string;
@@ -24,6 +43,8 @@ interface WhatsAppV2Payload {
   message: string;
   acceptUrl?: string;
   cancelUrl?: string;
+  /** solicitud_reunion_v2: link de acceso a la plataforma de quien recibe la solicitud */
+  platformUrl?: string;
   fallbackEmail?: string;
   fallbackSubject?: string;
   fallbackHtml?: string;
@@ -38,6 +59,11 @@ interface WhatsAppV2ConfirmationPayload {
   company: string;
   schedule: string;
   table: string;
+  /** confirmacion_reunion_v2: datos de contacto de la contraparte */
+  counterpartPhone?: string;
+  counterpartEmail?: string;
+  /** confirmacion_reunion_v2: sufijo del botón "Ver mi agenda" (acceso/<eventId>/<uid>?...) */
+  agendaUrl?: string;
   fallbackEmail?: string;
   fallbackSubject?: string;
   fallbackHtml?: string;
@@ -153,6 +179,7 @@ export async function sendWhatsAppMessage(options: SendWhatsAppOptions): Promise
         message: cleanMessage || " ", // Mensaje limpio sin saltos de línea ni excesos de espacios
         acceptUrl: cleanAcceptUrl,
         cancelUrl: cleanCancelUrl,
+        platformUrl: recipientAccessLink(options.tracking && { ...options.tracking, meetingId: undefined }) || undefined,
       };
 
       console.log(
@@ -292,15 +319,24 @@ export async function sendMeetingConfirmation(options: {
   company: string;
   schedule: string;
   table: string;
+  /** Teléfono y correo de la contraparte (confirmacion_reunion_v2) */
+  counterpartPhone?: string;
+  counterpartEmail?: string;
+  /** Fecha de la reunión (YYYY-MM-DD) para abrir la Agenda en ese día desde el botón */
+  meetingDate?: string;
   fallbackInfo?: {
     enabled: boolean;
     email: string;
     subject: string;
     logoUrl?: string;
   };
+  /** Con eventId + userId (destinatario) se arma el botón "Ver mi agenda" */
   tracking?: WaTrackingContext;
 }): Promise<boolean> {
   const { phone, eventName, acceptedBy, meetingWith, company, schedule, table, fallbackInfo, tracking } = options;
+  const counterpartPhone = (options.counterpartPhone || "").trim();
+  const counterpartEmail = (options.counterpartEmail || "").trim();
+  const agendaLink = recipientAccessLink(tracking, options.meetingDate);
 
   // Limpiar número de teléfono (ya viene con prefijo)
   const fullPhone = phone.replace(/[^\d]/g, "");
@@ -315,6 +351,10 @@ export async function sendMeetingConfirmation(options: {
       company,
       schedule,
       table,
+      counterpartPhone,
+      counterpartEmail,
+      // Sin destinatario no hay botón: el backend envía la plantilla anterior
+      agendaUrl: agendaLink ? urlSuffix(agendaLink) : undefined,
     };
 
     if (fallbackInfo?.enabled && fallbackInfo.email) {
@@ -329,10 +369,17 @@ export async function sendMeetingConfirmation(options: {
             <li style="margin-bottom: 8px;"><strong>Con:</strong> ${meetingWith}</li>
             <li style="margin-bottom: 8px;"><strong>Reunión aceptada por:</strong> ${acceptedBy}</li>
             <li style="margin-bottom: 8px;"><strong>Empresa:</strong> ${company}</li>
+            ${counterpartPhone ? `<li style="margin-bottom: 8px;"><strong>Teléfono:</strong> ${counterpartPhone}</li>` : ""}
+            ${counterpartEmail ? `<li style="margin-bottom: 8px;"><strong>Correo:</strong> ${counterpartEmail}</li>` : ""}
             <li style="margin-bottom: 8px;"><strong>Horario:</strong> ${schedule}</li>
             <li><strong>Mesa:</strong> ${table}</li>
           </ul>
         </div>
+        ${
+          agendaLink
+            ? `<div style="text-align: center; margin: 20px 0;"><a href="${agendaLink}" style="display: inline-block; padding: 12px 24px; color: white; background-color: #3b82f6; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px;">Ver mi agenda</a></div>`
+            : ""
+        }
       `;
 
       payload.fallbackEmail = fallbackInfo.email;

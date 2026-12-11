@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useLocation, useNavigate, useParams, Link } from "react-router-dom";
 import { signInAnonymously } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { Button, Center, Loader, Stack, Text, Title } from "@mantine/core";
@@ -12,9 +12,12 @@ import { UserContext } from "../context/UserContext";
  * dashboard del evento. Sirve para enviarlo por WhatsApp/correo (campañas:
  * variable "Link de acceso directo"). Mismo modelo de sesión que el login por
  * correo y los enlaces de aceptar/rechazar reuniones (loginAsUser).
+ * Los query params se pasan al dashboard (p. ej. ?agendaMeeting=&agendaDate= del
+ * botón "Ver mi agenda" de la confirmación abre la Agenda en esa reunión).
  */
 export default function AutoLoginPage() {
   const { eventId, userId } = useParams<{ eventId: string; userId: string }>();
+  const { search } = useLocation();
   const navigate = useNavigate();
   const { loginAsUser } = useContext(UserContext) as any;
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +45,7 @@ export default function AutoLoginPage() {
           return;
         }
         loginAsUser(userId, data);
-        navigate(`/dashboard/${eventId}`, { replace: true });
+        navigate(`/dashboard/${eventId}${search}`, { replace: true });
       } catch (e: any) {
         console.error("[AutoLoginPage] Error iniciando sesión:", e);
         if (!cancelled) setError("No pudimos iniciar tu sesión. Intenta de nuevo o ingresa con tu correo.");

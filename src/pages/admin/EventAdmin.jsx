@@ -1266,6 +1266,9 @@ const EventAdmin = () => {
               company: otherUser?.empresa || "Empresa",
               schedule,
               table: m.tableAssigned || "N/A",
+              counterpartPhone: otherUser?.telefono || otherUser?.contacto?.telefono || "",
+              counterpartEmail: otherUser?.correo || "",
+              meetingDate: m.meetingDate,
               tracking: { eventId, userId: user?.id, meetingId },
             });
             return ok ? "ok" : "fail";

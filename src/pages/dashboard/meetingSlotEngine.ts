@@ -21,6 +21,8 @@ import { db, storage } from "../../firebase/firebaseConfig";
 import { AgendaSlot, Assistant, EventPolicies, MeetingContext } from "./types";
 import { sendWhatsAppMessage as sendWhatsAppAPI } from "../../utils/whatsappService";
 import type { WaTrackingContext } from "../../utils/waTracking";
+import { buildAccessLink } from "../../utils/accessLink";
+import { buildAgendaLink } from "../../utils/agendaLink";
 import { showNotification } from "@mantine/notifications";
 import { normalizeTipoAsistente, isVendedor, canDiscoverAttendee } from "../../utils/attendeeRole";
 
@@ -331,6 +333,9 @@ export async function sendMeetingAcceptedWhatsapp(
       company: otherParticipant?.empresa || "Empresa",
       schedule,
       table: meetingInfo.tableAssigned || "N/A",
+      counterpartPhone: otherParticipant?.telefono || "",
+      counterpartEmail: otherParticipant?.correo || "",
+      meetingDate: meetingInfo.meetingDate,
       fallbackInfo,
       tracking,
     });
@@ -355,6 +360,16 @@ export async function sendMeetingAcceptedWhatsapp(
     ? `✅ *${acceptedByName}* ha aceptado la reunión.\n\n`
     : "";
   const dateLine = dateStr ? `📅 *Día:* ${dateStr}\n` : "";
+  const phoneLine = otherParticipant?.telefono ? `📞 *Teléfono:* ${otherParticipant.telefono}\n` : "";
+  const emailLine = otherParticipant?.correo ? `📧 *Correo:* ${otherParticipant.correo}\n` : "";
+  // Link de acceso directo de quien recibe el mensaje, abierto en su Agenda
+  const agendaLine =
+    tracking?.eventId && tracking?.userId
+      ? `\n📲 *Ver mi agenda:*\n${buildAccessLink(tracking.eventId, tracking.userId)}${buildAgendaLink(tracking.eventId, {
+          id: tracking.meetingId || undefined,
+          meetingDate: meetingInfo.meetingDate,
+        }).replace(/^[^?]*/, "")}\n`
+      : "";
 
   const message =
     `🤝 *¡Reunión confirmada!*\n\n` +
@@ -362,10 +377,13 @@ export async function sendMeetingAcceptedWhatsapp(
     acceptedLine +
     `👤 *Con:* ${otherParticipant?.nombre || ""}\n` +
     `🏢 *Empresa:* ${otherParticipant?.empresa || ""}\n` +
+    phoneLine +
+    emailLine +
     dateLine +
     `🕐 *Horario:* ${meetingInfo.timeSlot || ""}\n` +
-    `🪑 *Mesa:* ${meetingInfo.tableAssigned || ""}\n\n` +
-    `¡Te esperamos!`;
+    `🪑 *Mesa:* ${meetingInfo.tableAssigned || ""}\n` +
+    agendaLine +
+    `\n¡Te esperamos!`;
 
   await sendWhatsAppAPI({
     apiVersion: whatsappApiVersion,
