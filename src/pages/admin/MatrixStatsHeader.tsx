@@ -22,9 +22,11 @@ import {
   IconUserCheck,
   IconTable,
   IconClipboardCheck,
+  IconUsers,
 } from "@tabler/icons-react";
 import dayjs from "dayjs";
 import { isCheckedInOnDay, DEFAULT_CHECKIN_DAY } from "../../utils/eventDays";
+import { isComprador, isVendedor } from "../../utils/attendeeRole";
 
 interface Props {
   event: any; // documento del evento (config, eventName, dashboardLogo…)
@@ -45,6 +47,13 @@ const toMin = (hhmm?: string) => {
   if (!hhmm) return null;
   const [h, m] = hhmm.split(":").map(Number);
   return Number.isFinite(h) ? h * 60 + (m || 0) : null;
+};
+
+// createdAt se ha guardado como Timestamp de Firestore, Date, ISO o milisegundos
+const toDate = (v: any): Date | null => {
+  if (!v) return null;
+  const d = typeof v.toDate === "function" ? v.toDate() : new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
 };
 
 const pct = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);
@@ -113,6 +122,7 @@ export default function MatrixStatsHeader({
   const cfg = event?.config || {};
   const logo = event?.dashboardLogo || event?.eventImage;
   const numTables = Number(cfg.numTables) || 0;
+  const buyerSeller = cfg.policies?.roleMode === "buyer_seller";
 
   const stats = useMemo(() => {
     const accepted = meetings.filter((m) => m.status === "accepted");
@@ -151,6 +161,17 @@ export default function MatrixStatsHeader({
 
     const withSurvey = dayMeetings.filter((m) => surveys[m.id]?.length).length;
 
+    // Inscritos: todos los usuarios del evento, con los registrados hoy y el desglose por rol
+    let registeredToday = 0;
+    let buyers = 0;
+    let sellers = 0;
+    attendees.forEach((a) => {
+      const created = toDate(a.createdAt);
+      if (created && dayjs(created).format("YYYY-MM-DD") === today) registeredToday++;
+      if (isComprador(a.tipoAsistente)) buyers++;
+      else if (isVendedor(a.tipoAsistente)) sellers++;
+    });
+
     return {
       totalAccepted: accepted.length,
       pending: pending.length,
@@ -166,6 +187,9 @@ export default function MatrixStatsHeader({
       attendees: attendees.length,
       activeTables,
       withSurvey,
+      registeredToday,
+      buyers,
+      sellers,
     };
   }, [meetings, agenda, attendees, surveys, selectedDate, eventDates, now]);
 
@@ -247,7 +271,20 @@ export default function MatrixStatsHeader({
       </Group>
 
       {/* Métricas */}
-      <SimpleGrid cols={{ base: 2, sm: 3, md: 4, xl: 7 }} spacing="sm">
+      <SimpleGrid cols={{ base: 2, sm: 3, md: 4, xl: 8 }} spacing="sm">
+        <StatCard
+          icon={<IconUsers size={18} />}
+          color="cyan"
+          label="Inscritos"
+          value={stats.attendees}
+          sub={
+            <>
+              {stats.registeredToday > 0 ? `+${stats.registeredToday} hoy` : "Ninguno hoy"}
+              {buyerSeller && ` · ${stats.buyers} compradores · ${stats.sellers} vendedores`}
+            </>
+          }
+          tooltip="Personas registradas en el evento (formulario, importación o registradas por un compañero). Se actualiza en tiempo real."
+        />
         <StatCard
           icon={<IconCalendarCheck size={18} />}
           color="teal"
