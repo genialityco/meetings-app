@@ -226,6 +226,15 @@ export interface EventPolicies {
   pendingRemindersTemplate?: { name: string; language: string } | null;
   /** Enviar correo con el detalle de las solicitudes y enlaces para aceptar/rechazar */
   pendingRemindersEmail?: boolean;
+  /** Recordatorio a ambos participantes N minutos antes de cada reunión aceptada
+   * (Cloud Function sendMeetingReminders, functions/meetingReminders.js, cada 5 min) */
+  meetingRemindersEnabled?: boolean;
+  /** Minutos de anticipación (mínimo 5) */
+  meetingRemindersMinutes?: number;
+  meetingRemindersWhatsapp?: boolean;
+  /** Plantilla de Meta; null = la predeterminada (notificacion_reunion_networking, dice "15 minutos") */
+  meetingRemindersTemplate?: { name: string; language: string } | null;
+  meetingRemindersEmail?: boolean;
   /** Casilla "No tengo empresa" en el paso de empresa del registro (Landing.jsx): la
    * empresa se arma con los datos de la persona (razón social = nombre, NIT = número de
    * documento), sin descripción ni logo. El doc de empresa y el asistente quedan con
@@ -386,6 +395,11 @@ export const DEFAULT_POLICIES: EventPolicies = {
   pendingRemindersWhatsapp: true,
   pendingRemindersTemplate: null,
   pendingRemindersEmail: true,
+  meetingRemindersEnabled: false,
+  meetingRemindersMinutes: 15,
+  meetingRemindersWhatsapp: true,
+  meetingRemindersTemplate: null,
+  meetingRemindersEmail: true,
   noCompanyOptionEnabled: false,
   companiesOrder: "alpha",
   earlyRegistrantsEnabled: false,

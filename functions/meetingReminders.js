@@ -2,11 +2,20 @@
 // RECORDATORIO DE REUNIÓN PRÓXIMA (WhatsApp API oficial + correo)
 // ============================================================================
 //
-// Cada 5 min busca, en los eventos del secret MEETING_REMINDER_EVENT_ID (uno o
-// varios ids separados por coma), las reuniones "accepted" que empiezan dentro
-// de los próximos MEETING_REMINDER_MINUTES (default 15) y avisa a cada
-// participante por WhatsApp (plantilla aprobada en Meta, vía
-// wa-multi-session-backend /api/campaign/send) y por correo.
+// Cada 5 min busca, en los eventos con la política meetingRemindersEnabled (y,
+// por compatibilidad, en los del secret MEETING_REMINDER_EVENT_ID: uno o varios
+// ids separados por coma), las reuniones "accepted" que empiezan dentro de los
+// próximos N minutos y avisa a cada participante por WhatsApp (plantilla
+// aprobada en Meta, vía wa-multi-session-backend /api/campaign/send) y por correo.
+//
+// Configuración por evento (event.config.policies, EventPoliciesModal):
+//   meetingRemindersEnabled   boolean  interruptor
+//   meetingRemindersMinutes   number   minutos antes (default 15, mínimo 5 = intervalo del cron)
+//   meetingRemindersWhatsapp  boolean  enviar WhatsApp (default true)
+//   meetingRemindersTemplate  {name, language} | null  (null = MEETING_REMINDER_TEMPLATE/_LANG)
+//   meetingRemindersEmail     boolean  enviar correo (default true)
+// Los eventos del secret sin la política usan los params MEETING_REMINDER_*; si la
+// política está guardada en false, no se envía aunque el evento esté en el secret.
 //
 // Marca en la reunión (events/{eventId}/meetings/{id}):
 //   reminderNotified     boolean  true cuando ya se notificó (se reclama en una
@@ -29,8 +38,9 @@
 //   6 / empresaContraparte → empresa de la contraparte
 //   7 / mesa               → mesa asignada
 //   8 / link               → link de acceso directo (AutoLoginPage, /acceso/:eventId/:userId)
-// El texto de la plantilla dice "comienza en 15 minutos": si se cambia
-// MEETING_REMINDER_MINUTES hay que ajustar también la plantilla en Meta.
+//   9 / minutos            → minutos de anticipación configurados (ej. "15")
+// La plantilla por defecto dice "comienza en 15 minutos": con otro tiempo hay
+// que usar una plantilla sin el número fijo (o con {{9}} / {{minutos}}).
 // Un botón URL dinámico recibe el mismo link de acceso: si empieza con la parte
 // fija de la URL del botón (ej. https://gen-meetings.netlify.app/{{1}}) se envía
 // solo el final, como en las campañas. Sin plantilla solo se envía correo.
@@ -108,6 +118,7 @@ function buildComponents(template, values) {
     values.empresaContraparte,
     values.mesa,
     values.link,
+    values.minutos,
   ];
   const components = [];
   for (const comp of template.components || []) {
@@ -156,7 +167,7 @@ function buildEmailHtml({ event, values, fecha }) {
       <div style="padding:30px;">
         ${logo}
         <p>Hola <strong>${escapeHtml(values.nombre)}</strong>,</p>
-        <p>Tu reunión en <strong>${eventName}</strong> comienza en unos minutos. Por favor dirígete a tu mesa asignada.</p>
+        <p>Tu reunión en <strong>${eventName}</strong> comienza en ${values.minutos ? `${escapeHtml(values.minutos)} minutos` : "unos minutos"}. Por favor dirígete a tu mesa asignada.</p>
         <table style="border-collapse:collapse;margin:16px 0;">
           ${row("Con", values.contraparte)}
           ${row("Empresa", values.empresaContraparte)}
@@ -190,14 +201,40 @@ async function claimMeeting(db, ref, key) {
   });
 }
 
+/**
+ * Configuración efectiva del recordatorio de un evento: la política si está
+ * activada; si no, los params globales (eventos del secret, comportamiento previo).
+ */
+export function reminderSettings(event) {
+  const p = event.config?.policies || {};
+  const byPolicy = p.meetingRemindersEnabled === true;
+  const defaultTemplate = {
+    name: MEETING_REMINDER_TEMPLATE.value().trim(),
+    language: MEETING_REMINDER_TEMPLATE_LANG.value() || "es",
+  };
+  const minutes = byPolicy ? Number(p.meetingRemindersMinutes) : Number(MEETING_REMINDER_MINUTES.value());
+  const policyTemplate = p.meetingRemindersTemplate?.name ? p.meetingRemindersTemplate : null;
+  return {
+    byPolicy,
+    // Mínimo 5: el cron corre cada 5 min y con menos se saltarían reuniones
+    minutes: Math.max(5, Math.round(minutes) || 15),
+    whatsapp: byPolicy ? p.meetingRemindersWhatsapp !== false : true,
+    template: byPolicy && policyTemplate ? { name: policyTemplate.name, language: policyTemplate.language || "es" } : defaultTemplate,
+    email: byPolicy ? p.meetingRemindersEmail !== false : true,
+  };
+}
+
 export async function processMeetingReminders(eventId) {
   const db = getFirestore();
   const eventRef = db.collection("events").doc(eventId);
   const eventSnap = await eventRef.get();
   if (!eventSnap.exists) return { eventId, skipped: "Evento no encontrado" };
   const event = eventSnap.data();
+  // Apagado explícitamente en el panel: manda sobre el secret
+  if (event.config?.policies?.meetingRemindersEnabled === false) return { eventId, skipped: "Política desactivada" };
+  const settings = reminderSettings(event);
 
-  const leadMs = Math.max(1, Number(MEETING_REMINDER_MINUTES.value()) || 15) * 60 * 1000;
+  const leadMs = settings.minutes * 60 * 1000;
   const now = Date.now();
 
   const meetingsSnap = await eventRef.collection("meetings").where("status", "==", "accepted").get();
@@ -211,17 +248,30 @@ export async function processMeetingReminders(eventId) {
     due.push(m);
   });
 
-  const summary = { eventId, accepted: meetingsSnap.size, due: due.length, notified: 0, whatsappSent: 0, whatsappFailed: 0, emailSent: 0, emailFailed: 0, templateError: null };
+  const summary = {
+    eventId,
+    byPolicy: settings.byPolicy,
+    minutes: settings.minutes,
+    accepted: meetingsSnap.size,
+    due: due.length,
+    notified: 0,
+    whatsappSent: 0,
+    whatsappFailed: 0,
+    emailSent: 0,
+    emailFailed: 0,
+    templateError: null,
+  };
   if (!due.length) return summary;
 
   let template = null;
-  const templateName = MEETING_REMINDER_TEMPLATE.value().trim();
-  if (!templateName) summary.templateError = "MEETING_REMINDER_TEMPLATE no configurado";
-  else {
-    try {
-      template = await fetchTemplate({ template: { name: templateName, language: MEETING_REMINDER_TEMPLATE_LANG.value() || "es" } });
-    } catch (err) {
-      summary.templateError = err.message;
+  if (settings.whatsapp) {
+    if (!settings.template.name) summary.templateError = "Plantilla de recordatorio no configurada";
+    else {
+      try {
+        template = await fetchTemplate({ template: settings.template });
+      } catch (err) {
+        summary.templateError = err.message;
+      }
     }
   }
 
@@ -265,27 +315,35 @@ export async function processMeetingReminders(eventId) {
         empresaContraparte: other?.empresa || other?.company_razonSocial || "-",
         mesa: m.tableAssigned ? String(m.tableAssigned) : "-",
         link: `${origin}/acceso/${encodeURIComponent(eventId)}/${encodeURIComponent(uid)}`,
+        minutos: String(settings.minutes),
       };
 
-      const phone = toWhatsAppNumber(user.telefono);
       let wa;
-      if (!template) wa = { ok: false, error: summary.templateError };
-      else if (!phone) wa = { ok: false, error: "Sin teléfono válido" };
+      if (!settings.whatsapp) wa = { ok: false, skipped: true, error: "WhatsApp desactivado" };
       else {
-        wa = await sendWhatsApp(phone, template, buildComponents(template, values));
-        await logWaMessageServer(db, { eventId, type: "meeting_reminder", to: phone, userId: uid, meetingId: m.id, result: wa });
+        const phone = toWhatsAppNumber(user.telefono);
+        if (!template) wa = { ok: false, error: summary.templateError };
+        else if (!phone) wa = { ok: false, error: "Sin teléfono válido" };
+        else {
+          wa = await sendWhatsApp(phone, template, buildComponents(template, values));
+          await logWaMessageServer(db, { eventId, type: "meeting_reminder", to: phone, userId: uid, meetingId: m.id, result: wa });
+        }
+        wa.ok ? summary.whatsappSent++ : summary.whatsappFailed++;
       }
-      wa.ok ? summary.whatsappSent++ : summary.whatsappFailed++;
 
-      const email = String(user.correo || "").trim();
-      const mail = email
-        ? await sendEmail(
-            email,
-            `Tu reunión comienza pronto (${values.hora}) - ${event.eventName || "Evento"}`,
-            buildEmailHtml({ event, values, fecha })
-          )
-        : { ok: false, error: "Sin correo" };
-      mail.ok ? summary.emailSent++ : summary.emailFailed++;
+      let mail;
+      if (!settings.email) mail = { ok: false, skipped: true, error: "Correo desactivado" };
+      else {
+        const email = String(user.correo || "").trim();
+        mail = email
+          ? await sendEmail(
+              email,
+              `Tu reunión comienza en ${settings.minutes} minutos (${values.hora}) - ${event.eventName || "Evento"}`,
+              buildEmailHtml({ event, values, fecha })
+            )
+          : { ok: false, error: "Sin correo" };
+        mail.ok ? summary.emailSent++ : summary.emailFailed++;
+      }
 
       results[uid] = { whatsapp: wa, email: mail };
       await sleep(150);
@@ -299,8 +357,9 @@ export async function processMeetingReminders(eventId) {
 
 /**
  * sendMeetingReminders
- * Cada 5 min notifica las reuniones aceptadas que empiezan en los próximos
- * MEETING_REMINDER_MINUTES de los eventos del secret MEETING_REMINDER_EVENT_ID.
+ * Cada 5 min notifica las reuniones aceptadas que empiezan en los próximos N
+ * minutos de los eventos con meetingRemindersEnabled o en el secret
+ * MEETING_REMINDER_EVENT_ID.
  */
 export const sendMeetingReminders = onSchedule(
   {
@@ -312,15 +371,23 @@ export const sendMeetingReminders = onSchedule(
     secrets: [WHATSAPP_API_V2, WA_CAMPAIGN_API_KEY, MEETING_REMINDER_EVENT_ID],
   },
   async () => {
-    const eventIds = MEETING_REMINDER_EVENT_ID.value()
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!eventIds.length) {
-      console.log("meetingReminders: MEETING_REMINDER_EVENT_ID vacío");
-      return;
+    const ids = new Set(
+      (MEETING_REMINDER_EVENT_ID.value() || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    try {
+      const byPolicy = await getFirestore()
+        .collection("events")
+        .where("config.policies.meetingRemindersEnabled", "==", true)
+        .get();
+      byPolicy.forEach((d) => ids.add(d.id));
+    } catch (err) {
+      console.error("meetingReminders: error consultando eventos con la política", err);
     }
-    for (const eventId of eventIds) {
+    if (!ids.size) return;
+    for (const eventId of ids) {
       try {
         const result = await processMeetingReminders(eventId);
         console.log("meetingReminders", JSON.stringify(result));

@@ -43,6 +43,7 @@ import { DEFAULT_POLICIES } from "../dashboard/types";
 import type { EventPolicies, Company } from "../dashboard/types";
 import { normalizeTipoAsistente, DEFAULT_ROLE_URL_PARAM_NAME } from "../../utils/attendeeRole";
 import PendingRemindersSettings, { type PendingRemindersConfig } from "./PendingRemindersSettings";
+import MeetingRemindersSettings, { type MeetingRemindersConfig } from "./MeetingRemindersSettings";
 import SmartSearchSettings from "./SmartSearchSettings";
 import RegistrationNoticesSettings, { type RegistrationNoticesConfig } from "./RegistrationNoticesSettings";
 import { getCompanySurveyConfig, type CompanySurveyConfig } from "../../utils/companySurvey";
@@ -56,6 +57,14 @@ const readPendingReminders = (p: Partial<EventPolicies> = {}): PendingRemindersC
   pendingRemindersWhatsapp: p.pendingRemindersWhatsapp ?? true,
   pendingRemindersTemplate: p.pendingRemindersTemplate ?? null,
   pendingRemindersEmail: p.pendingRemindersEmail ?? true,
+});
+
+const readMeetingReminders = (p: Partial<EventPolicies> = {}): MeetingRemindersConfig => ({
+  meetingRemindersEnabled: p.meetingRemindersEnabled ?? false,
+  meetingRemindersMinutes: p.meetingRemindersMinutes ?? DEFAULT_POLICIES.meetingRemindersMinutes!,
+  meetingRemindersWhatsapp: p.meetingRemindersWhatsapp ?? true,
+  meetingRemindersTemplate: p.meetingRemindersTemplate ?? null,
+  meetingRemindersEmail: p.meetingRemindersEmail ?? true,
 });
 
 const readRegistrationNotices = (p: Partial<EventPolicies> = {}): RegistrationNoticesConfig => ({
@@ -204,6 +213,7 @@ export default function EventPoliciesModal({
   const [companySurveyEnabled, setCompanySurveyEnabled] = useState(false);
   const [companySurvey, setCompanySurvey] = useState<CompanySurveyConfig>(() => getCompanySurveyConfig({}));
   const [pendingReminders, setPendingReminders] = useState<PendingRemindersConfig>(readPendingReminders());
+  const [meetingReminders, setMeetingReminders] = useState<MeetingRemindersConfig>(readMeetingReminders());
   const [registrationNotices, setRegistrationNotices] = useState<RegistrationNoticesConfig>(readRegistrationNotices());
   const [noCompanyOptionEnabled, setNoCompanyOptionEnabled] = useState(false);
   const [companiesOrder, setCompaniesOrder] = useState<"alpha" | "registration">("alpha");
@@ -287,6 +297,7 @@ export default function EventPoliciesModal({
     setCompanySurveyEnabled(p.companySurveyEnabled ?? false);
     setCompanySurvey(getCompanySurveyConfig(p));
     setPendingReminders(readPendingReminders(p));
+    setMeetingReminders(readMeetingReminders(p));
     setRegistrationNotices(readRegistrationNotices(p));
     setNoCompanyOptionEnabled(p.noCompanyOptionEnabled ?? false);
     setCompaniesOrder(p.companiesOrder === "registration" ? "registration" : "alpha");
@@ -439,6 +450,7 @@ export default function EventPoliciesModal({
         }
       : null,
     ...pendingReminders,
+    ...meetingReminders,
     ...registrationNotices,
     noCompanyOptionEnabled,
     companiesOrder,
@@ -944,6 +956,9 @@ export default function EventPoliciesModal({
               badges={[
                 { label: whatsappNotificationsEnabled ? `WhatsApp ${whatsappApiVersion.toUpperCase()}` : "WhatsApp off", color: whatsappNotificationsEnabled ? "green" : "gray" },
                 ...(pendingReminders.pendingRemindersEnabled ? [{ label: "Recordatorios", color: "green" }] : []),
+                ...(meetingReminders.meetingRemindersEnabled
+                  ? [{ label: `Aviso ${meetingReminders.meetingRemindersMinutes} min antes`, color: "green" }]
+                  : []),
                 ...(calendarInvitesEnabled || calendarFeedEnabled ? [{ label: "Calendario", color: "green" }] : []),
                 ...(registrationNotices.earlyRegistrantsEnabled ? [{ label: "Primeros registrados", color: "green" }] : []),
                 ...(registrationNotices.compatibilityNoticesEnabled ? [{ label: "Compatibles", color: "green" }] : []),
@@ -1040,6 +1055,12 @@ export default function EventPoliciesModal({
                   onChange={(e) => setWelcomeMessageEnabled(e.currentTarget.checked)}
                 />
               </SettingsCard>
+
+              <MeetingRemindersSettings
+                event={event}
+                value={meetingReminders}
+                onChange={(patch) => setMeetingReminders((prev) => ({ ...prev, ...patch }))}
+              />
 
               <PendingRemindersSettings
                 event={event}
