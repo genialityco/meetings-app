@@ -536,6 +536,8 @@ export default function CompaniesView({
 
   const companiesDataFiltered = useMemo(() => {
     return companiesData.filter((c) => {
+      // La empresa propia no se muestra como tarjeta (se gestiona en "Mi empresa")
+      if (c.mine) return false;
       if (!matchesCountry(c.pais)) return false;
       // Una empresa es "expositora"/"asistente" si tiene al menos un representante con ese rol
       if (showRoleFilter && roleFilter !== "all") {

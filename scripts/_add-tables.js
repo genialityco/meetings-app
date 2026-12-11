@@ -5,17 +5,21 @@
 // (isBreak: true, available: false), igual que "Bloquear" en AgendaAdminPanel.
 //   node _add-tables.js <eventId> <cantidad> [--block 13:00-14:00]            # dry-run
 //   node _add-tables.js <eventId> <cantidad> [--block 13:00-14:00] --apply
+// --date YYYY-MM-DD[,YYYY-MM-DD] limita los horarios copiados a esas fechas (útil si la agenda
+// conserva slots de una fecha vieja que ya no está en eventDates).
 const admin = require("firebase-admin");
 admin.initializeApp({ credential: admin.credential.cert(require("./serviceAccountKey.json")) });
 const db = admin.firestore();
 const [id, countArg] = process.argv.slice(2);
 const apply = process.argv.includes("--apply");
 const blockArg = process.argv.includes("--block") ? process.argv[process.argv.indexOf("--block") + 1] : null;
+const dateArg = process.argv.includes("--date") ? process.argv[process.argv.indexOf("--date") + 1] : null;
+const onlyDates = dateArg ? new Set(dateArg.split(",").map((d) => d.trim())) : null;
 const toM = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const block = blockArg ? { s: toM(blockArg.split("-")[0]), e: toM(blockArg.split("-")[1]) } : null;
 (async () => {
   const count = parseInt(countArg, 10);
-  if (!id || !(count > 0)) return console.log("Uso: node _add-tables.js <eventId> <cantidad> [--block HH:MM-HH:MM] [--apply]");
+  if (!id || !(count > 0)) return console.log("Uso: node _add-tables.js <eventId> <cantidad> [--block HH:MM-HH:MM] [--date YYYY-MM-DD] [--apply]");
   const ref = db.collection("events").doc(id);
   const c = (await ref.get()).data().config;
   const snap = await ref.collection("agenda").get();
@@ -24,7 +28,7 @@ const block = blockArg ? { s: toM(blockArg.split("-")[0]), e: toM(blockArg.split
   const newTables = Array.from({ length: count }, (_, i) => maxTable + 1 + i);
 
   const times = new Map();
-  slots.forEach((s) => { if (s.startTime && s.endTime) times.set(`${s.date || ""}_${s.startTime}_${s.endTime}`, s); });
+  slots.forEach((s) => { if (s.startTime && s.endTime && (!onlyDates || onlyDates.has(s.date))) times.set(`${s.date || ""}_${s.startTime}_${s.endTime}`, s); });
   const create = [];
   for (const t of newTables) for (const s of times.values()) {
     const inBlock = block && toM(s.startTime) < block.e && toM(s.endTime) > block.s;

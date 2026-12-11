@@ -236,18 +236,6 @@ export default function AttendeesView({
     setSearchParams(next);
   };
 
-  // Tarjeta propia: vista previa de cómo ven los demás al asistente. La lista del
-  // directorio excluye al usuario, así que se arma desde su propio documento.
-  const myAssistant = useMemo<Assistant | null>(() => {
-    if (!myUid || !currentUser?.data) return null;
-    const data = currentUser.data;
-    return {
-      ...data,
-      id: myUid,
-      empresa: data.empresa || data.company_razonSocial || "",
-    } as Assistant;
-  }, [myUid, currentUser?.data]);
-
   // Búsqueda inteligente (política smartSearchEnabled): índice por asistente con su descripción,
   // empresa, productos y campos, ordenado en el servidor. Sin la política, la búsqueda anterior.
   const smartEnabled = policies?.smartSearchEnabled === true;
@@ -602,7 +590,7 @@ export default function AttendeesView({
         <CardGridSkeleton label="Cargando asistentes…" />
       ) : (
       <Grid gutter="sm">
-        {(myAssistant ? [myAssistant, ...displayedAssistants] : displayedAssistants).map((assistant) => {
+        {displayedAssistants.map((assistant) => {
             const isMine = !!myUid && assistant.id === myUid;
             const disabled =
               !solicitarReunionHabilitado ||
